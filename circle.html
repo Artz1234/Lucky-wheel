@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Rotatable Sector Circle</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            background-color: #f0f2f5;
+            padding: 40px;
+        }
+        svg {
+            filter: drop-shadow(0 5px 15px rgba(0,0,0,0.1));
+        }
+        .controls {
+            margin-bottom: 20px;
+            background: white;
+            padding: 15px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        svg {
+            /* Increase the spread and darkness to make it pop */
+            filter: drop-shadow(0 0px 10px rgba(0,0,0,0.5));
+        }
+        /* Optional: Add this class to the group for a continuous spin */
+        .spinning {
+            animation: rotate-animation 10s linear infinite;
+            transform-origin: 200px 200px; /* Center of the circle */
+        }
+        @keyframes rotate-animation {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+        button{
+            font-size: 30px;
+            width: 150px;
+            box-shadow: 0 0 10px 5px rgba(0, 0, 0, 0.5); 
+            background-color: #33ff33; 
+            color:#101010; 
+            border: 0; 
+            border-radius: 25px;
+        }
+        button:hover {
+            cursor: pointer;
+        }
+        body{
+            padding:0;
+            background-color: #303030;
+        }
+        h2{
+            background-color: aquamarine;
+            padding: 10px;
+            padding-top: 5px;
+            padding-bottom: 5px;
+            border-radius: 50ch;
+            display: inline-block;
+            margin: 0;
+        }
+        h1 {
+            display: inline-block;
+            margin: 0;
+        }
+        .result-container {
+            display: flex;
+            align-items: center; /* Vertically centers the text if one is taller */
+            gap: 15px;           /* Adds space between 'Winner:' and the name */
+            margin: 20px;
+        }
+        .modal-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.7); /* Dimmed background */
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.3s ease;
+            z-index: 1000;
+        }
+
+        /* When this class is added via JS, the popup appears */
+        .modal-overlay.active {
+            opacity: 1;
+            pointer-events: auto;
+        }
+
+        .modal-content {
+            background: white;
+            padding: 30px;
+            border-radius: 15px;
+            text-align: center;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.2);
+            transform: scale(0.8);
+            transition: transform 0.3s ease;
+        }
+
+        .modal-overlay.active .modal-content {
+            transform: scale(1);
+        }
+
+        .button-group {
+            display: flex;
+            gap: 15px; /* Adjusts the space between the two buttons */
+        }
+    </style>
+</head>
+<body>
+
+    <!-- <div class="controls">
+        <label for="rotSlider">Rotation: </label>
+        <input type="range" id="rotSlider" min="0" max="360" value="0">
+        <span id="angleDisplay">0°</span>
+    </div> -->
+
+    <div id="modalOverlay" class="modal-overlay">
+        <div class="modal-content">
+            <div class="button-group">
+                <button onclick="reload_data()"style="background-color: #ffff33;">Reload</button>
+                <button onclick="closePopup()">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="container"></div>
+
+    <p style="font-size: 50px; padding-top: 0; margin: 0;">&uarr;</p>
+    <button onclick="clicked()" id="dbutt">Start</button>
+
+    <div class="result-container">
+        <h1>Winner:</h1>
+        <h2 id="result">UNTENANED</h2>
+    </div>
+
+    <div class="button-group">
+        <button onclick="clicked_del()" id="wut-del" style="background-color: #ff3333;">Delete</button>
+        <button onclick="showPopup()" id="wut-edit" style="background-color: #ffff33;">Edit</button>
+    </div>
+
+    <script>
+const allitems = ["Alpha", "Beta", "Gamma", "Delta", "Epsilon", "Zeta", "Eta"];
+let items = JSON.parse(localStorage.getItem('itemList')) || [...allitems];
+let colors = generateDistinctColors(items.length);
+
+const size = 400;
+const radius = 180;
+const centerX = 200;
+const centerY = 200;
+
+let angle = 0;
+let vel = 0;
+let state = "stopped";
+let corindx = 0;
+const accl = 0.08;
+let dccl = 0.03;
+
+// 1. CACHE THE DOM ELEMENTS
+// We grab these once so we don't have to search the DOM 60 times a second
+const container = document.getElementById('container');
+const resultEl = document.getElementById("result");
+const dbutt = document.getElementById("dbutt");
+
+function generateDistinctColors(count) {
+    const colors = [];
+    const bias = Math.random() * 360;
+    for (let i = 0; i < count; i++) {
+        const hue = (bias + i * 137.508) % 360;
+        const lightness = (i % 2 === 0) ? "50%" : "65%";
+        colors.push(`hsl(${hue}, 75%, ${lightness})`);
+    }
+    return colors;
+}
+
+// 2. DRAW ONCE: Only creates the HTML structure
+function draw() {
+    const total = items.length;
+    const step = 360 / total;
+    
+    let svgHtml = `<svg width="${size}" height="${size}"><g id="wheelGroup">`;
+
+    items.forEach((item, i) => {
+        if (items.length === 1) {
+            svgHtml += `<circle cx="${centerX}" cy="${centerY}" r="${radius}" fill="${colors[0]}" stroke="#e7e7e7" stroke-width="2" />`;
+            svgHtml += `<text x="${centerX}" y="${centerY}" text-anchor="middle" dominant-baseline="middle" fill="black">${item}</text>`;
+            return;
+        }
+
+        const startDeg = i * step;
+        const endDeg = (i + 1) * step;
+        const startRad = (startDeg - 90) * Math.PI / 180;
+        const endRad = (endDeg - 90) * Math.PI / 180;
+
+        const x1 = centerX + radius * Math.cos(startRad);
+        const y1 = centerY + radius * Math.sin(startRad);
+        const x2 = centerX + radius * Math.cos(endRad);
+        const y2 = centerY + radius * Math.sin(endRad);
+
+        const pathData = `M ${centerX} ${centerY} L ${x1} ${y1} A ${radius} ${radius} 0 0 1 ${x2} ${y2} Z`;
+        
+        const midRad = (startRad + endRad) / 2;
+        const tx = centerX + (radius * 0.7) * Math.cos(midRad);
+        const ty = centerY + (radius * 0.7) * Math.sin(midRad);
+        const midDeg = (startDeg + endDeg) / 2;
+
+        svgHtml += `<path d="${pathData}" fill="${colors[i % colors.length]}" stroke="#e7e7e7" stroke-width="2" />`;
+        svgHtml += `<text transform="translate(${tx}, ${ty}) rotate(${midDeg})" text-anchor="middle" dominant-baseline="middle" fill="black" style="font-weight:bold; font-size:14px;">${item}</text>`;
+    });
+
+    svgHtml += `</g></svg>`;
+    container.innerHTML = svgHtml;
+    
+    // Set initial rotation
+    updateRotation();
+}
+
+// 3. UPDATE ROTATION: Only changes one CSS property
+function updateRotation() {
+    const wheelGroup = document.getElementById('wheelGroup');
+    if (wheelGroup) {
+        // We use transform-origin to ensure it spins around the center point
+        wheelGroup.style.transformOrigin = `${centerX}px ${centerY}px`;
+        wheelGroup.style.transform = `rotate(${180 - angle}deg)`;
+    }
+}
+
+function clicked() {
+    if (state == "stopped") {
+        dbutt.innerHTML = "Stop";
+        dbutt.style.backgroundColor = "#ff3333";
+        state = "running";
+    } else if (state == "running") {
+        dccl = Math.max(Math.random() * accl, accl / 5);
+        dbutt.innerHTML = "Stopping";
+        dbutt.style.backgroundColor = "#7f7f7f";
+        resultEl.innerHTML = "Coming Soon";
+        state = "stopping";
+    }
+}
+
+// 4. ANIMATION LOOP: Uses requestAnimationFrame for efficiency
+function animate() {
+    if (state == "running") {
+        angle = (angle + vel) % 360;
+        vel = Math.min(vel + accl, 7);
+        updateRotation();
+    } else if (state == "stopping") {
+        angle = (angle + vel) % 360;
+        vel = Math.max(vel - dccl, 0);
+        updateRotation();
+        
+        if (vel == 0) {
+            state = "stopped";
+            dbutt.innerHTML = "Start";
+            dbutt.style.backgroundColor = "#33ff33";
+            corindx = Math.floor(angle * items.length / 360);
+            resultEl.innerHTML = items[corindx];
+        }
+    }
+    requestAnimationFrame(animate);
+}
+
+function clicked_del() {
+    if (resultEl.innerHTML == "UNTENANED") {
+        alert("You can't do that lol");
+    } else {
+        resultEl.innerHTML = "UNTENANED";
+        items.splice(corindx, 1);
+        colors.splice(corindx, 1);
+        localStorage.setItem('itemList', JSON.stringify(items));
+        draw(); // Redraw only when the data changes
+    }
+}
+
+function reload_data() {
+    items = [...allitems];
+    localStorage.setItem('itemList', JSON.stringify(items));
+    colors = generateDistinctColors(items.length);
+    draw();
+    closePopup();
+}
+
+function showPopup(winnerName) {
+    const overlay = document.getElementById('modalOverlay');
+    overlay.classList.add('active');
+}
+
+
+function closePopup() {
+    const overlay = document.getElementById('modalOverlay');
+    overlay.classList.remove('active');
+}
+
+// Slider interaction
+
+//const slider = document.getElementById('rotSlider');
+
+//const display = document.getElementById('angleDisplay');
+
+
+// slider.addEventListener('input', (e) => {
+
+// const val = e.target.value;
+
+// angle = val;
+
+// display.textContent = val + "°";
+
+// draw(val);
+
+// });
+
+
+
+// Initializing
+draw();
+requestAnimationFrame(animate);
+    </script>
+</body>
+</html>
